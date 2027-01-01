@@ -10,76 +10,35 @@ on:
 
 jobs:
   lint:
-    name: Lint & Validate
-    runs-on: ubuntu-latest
+    name: GTK3 parser & isolated install
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install wofi (for config validation)
+      - name: Ensure GTK3 runtime is available
         run: |
-          sudo apt-get update
-          sudo apt-get install -y wofi
-
-      - name: Validate wofi config syntax
-        run: |
-          # Check config file can be parsed
-          wofi --show drun --conf config --dry-run 2>&1 | head -20 || true
-          echo "Config syntax OK"
-
-      - name: Check CSS syntax
-        run: |
-          # Basic CSS validation - check for unclosed braces, etc.
-          if command -v stylelint >/dev/null; then
-            stylelint styles/style.css
-          else
-            # Fallback: basic brace matching
-            awk '/[{}]/ {for(i=1;i<=NF;i++) if($i=="{") open++; else if($i=="}") close} END {if(open!=close) exit 1}' styles/style.css
-            echo "CSS brace balance OK"
+          if ! python3 -c "import ctypes; ctypes.CDLL('libgtk-3.so.0')"; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libgtk-3-0t64
           fi
 
-      - name: Check required files exist
+      - name: Check source files and Bash syntax
         run: |
           test -f config
           test -f styles/style.css
           test -f install.sh
           test -f README.md
           test -f LICENSE
-          echo "All required files present"
+          bash -n install.sh
 
-      - name: Validate install.sh
-        run: |
-          shellcheck install.sh || true  # advisory only
-
-  test-install:
-    name: Test Install Script
-    runs-on: ubuntu-latest
-    container:
-      image: archlinux:latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install dependencies
-        run: |
-          pacman -Sy --noconfirm wofi base-devel
-
-      - name: Run install script (dry-run simulation)
-        run: |
-          mkdir -p ~/.config/wofi
-          CONFIG_DIR=~/.config/wofi ./install.sh
-
-      - name: Verify installed files
-        run: |
-          test -f ~/.config/wofi/config
-          test -f ~/.config/wofi/style.css
-          grep -q "css-file" ~/.config/wofi/config
-          echo "Install test passed"
+      - name: Native headless GTK3 and synthetic install tests
+        run: env -u DISPLAY -u WAYLAND_DISPLAY python3 -m unittest discover -s tests -v
 
   release:
     name: Create Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [lint, test-install]
+    needs: [lint]
     runs-on: ubuntu-latest
     permissions:
       contents: write
